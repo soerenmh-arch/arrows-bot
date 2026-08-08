@@ -1,6 +1,7 @@
 package com.arrowsbot.service
 
 import android.app.*
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.Image
@@ -12,7 +13,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.util.DisplayMetrics
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 
 class ScreenCaptureService : Service() {
@@ -22,6 +22,19 @@ class ScreenCaptureService : Service() {
         const val NOTIF_ID = 1
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
+
+        /** Schreibt eine Fehlermeldung persistent weg, damit die UI sie in
+         * Ruhe anzeigen kann (ein Toast verschwindet zu schnell zum Lesen/
+         * Fotografieren). MainActivity liest diesen Wert beim Start/Resume. */
+        fun reportError(context: Context, message: String) {
+            context.getSharedPreferences("arrows_bot_debug", Context.MODE_PRIVATE)
+                .edit().putString("last_error", message).apply()
+        }
+
+        fun reportStatus(context: Context, message: String) {
+            context.getSharedPreferences("arrows_bot_debug", Context.MODE_PRIVATE)
+                .edit().putString("last_status", message).apply()
+        }
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -32,7 +45,7 @@ class ScreenCaptureService : Service() {
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
-            Toast.makeText(applicationContext, "Bildschirmaufnahme gestoppt", Toast.LENGTH_SHORT).show()
+            reportStatus(applicationContext, "Bildschirmaufnahme wurde beendet (onStop callback)")
         }
     }
 
@@ -56,22 +69,32 @@ class ScreenCaptureService : Service() {
 
             val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: return START_NOT_STICKY
             val resultData: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA)
-            if (resultData == null) return START_NOT_STICKY
+            if (resultData == null) {
+                reportError(this, "resultData war null beim Service-Start")
+                return START_NOT_STICKY
+            }
 
             val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
-
-            // Ab Android 14 PFLICHT: Callback muss registriert werden, bevor
-            // createVirtualDisplay aufgerufen wird, sonst stuerzt es ab.
             mediaProjection?.registerCallback(projectionCallback, handler)
 
             startCapture()
-            Toast.makeText(this, "Screen Capture Service OK gestartet", Toast.LENGTH_LONG).show()
+
+            reportStatus(this, "Screen Capture Service laeuft, Engine wird gestartet")
+
+            val engine = com.arrowsbot.BotEngine(applicationContext)
+            com.arrowsbot.BotEngine.instance = engine
+            engine.start(serviceScope)
+
         } catch (e: Throwable) {
-            Toast.makeText(this, "FEHLER ScreenCaptureService: ${e}", Toast.LENGTH_LONG).show()
+            reportError(this, "ScreenCaptureService onStartCommand: ${e.javaClass.simpleName}: ${e.message}")
         }
         return START_STICKY
     }
+
+    private val serviceScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+    )
 
     private fun startCapture() {
         try {
@@ -101,7 +124,7 @@ class ScreenCaptureService : Service() {
                 }
             }, handler)
         } catch (e: Throwable) {
-            Toast.makeText(this, "FEHLER startCapture: ${e}", Toast.LENGTH_LONG).show()
+            reportError(this, "startCapture: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
@@ -139,6 +162,8 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        com.arrowsbot.BotEngine.instance?.stop()
+        serviceScope.cancel()
         virtualDisplay?.release()
         mediaProjection?.unregisterCallback(projectionCallback)
         mediaProjection?.stop()
