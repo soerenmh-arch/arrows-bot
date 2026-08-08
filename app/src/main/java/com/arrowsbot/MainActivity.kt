@@ -1,21 +1,22 @@
 package com.arrowsbot
 
+import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.arrowsbot.databinding.ActivityMainBinding
 import com.arrowsbot.service.ScreenCaptureService
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private lateinit var botEngine: BotEngine
 
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -26,7 +27,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
             }
             startForegroundService(intent)
-            botEngine.start(lifecycleScope)
+            attachToEngine()
         } else {
             binding.statusText.text = getString(R.string.projection_denied)
         }
@@ -34,37 +35,51 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        try {
-            binding = ActivityMainBinding.inflate(layoutInflater)
-            setContentView(binding.root)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
-            botEngine = BotEngine(applicationContext)
+        binding.btnStart.setOnClickListener { onStartClicked() }
+        binding.btnStop.setOnClickListener {
+            BotEngine.instance?.stop()
+            stopService(Intent(this, ScreenCaptureService::class.java))
+            binding.btnStart.isEnabled = true
+            binding.btnStop.isEnabled = false
+        }
+        binding.btnAccessibilitySettings.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
 
-            binding.btnStart.setOnClickListener {
-                try {
-                    onStartClicked()
-                } catch (e: Throwable) {
-                    Toast.makeText(this, "FEHLER beim Start: ${e}", Toast.LENGTH_LONG).show()
-                }
+        binding.speedSeekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                val delay = 800 - (progress * 7L)
+                BotEngine.instance?.setSpeed(delay)
             }
-            binding.btnStop.setOnClickListener { botEngine.stop() }
-            binding.btnAccessibilitySettings.setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+        })
 
-            binding.speedSeekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                    val delay = 800 - (progress * 7L)
-                    botEngine.setSpeed(delay)
+        attachToEngine()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        showPendingErrorIfAny()
+    }
+
+    /** Zeigt eine evtl. gespeicherte Fehlermeldung aus dem Hintergrund-Dienst
+     * als Dialog an (bleibt stehen, verschwindet nicht wie ein Toast). */
+    private fun showPendingErrorIfAny() {
+        val prefs = getSharedPreferences("arrows_bot_debug", Context.MODE_PRIVATE)
+        val error = prefs.getString("last_error", null)
+        if (error != null) {
+            AlertDialog.Builder(this)
+                .setTitle("Fehler im Hintergrund-Dienst")
+                .setMessage(error)
+                .setPositiveButton("OK") { _, _ ->
+                    prefs.edit().remove("last_error").apply()
                 }
-                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-            })
-
-            observeStatus()
-            Toast.makeText(this, "MainActivity OK gestartet", Toast.LENGTH_LONG).show()
-        } catch (e: Throwable) {
-            Toast.makeText(this, "FEHLER onCreate: ${e}", Toast.LENGTH_LONG).show()
+                .setCancelable(false)
+                .show()
         }
     }
 
@@ -73,9 +88,18 @@ class MainActivity : AppCompatActivity() {
         projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
     }
 
-    private fun observeStatus() {
+    /** Wartet, bis der Service eine BotEngine-Instanz erzeugt hat (kann ein
+     * paar hundert Millisekunden dauern) und hängt sich dann an deren
+     * Status-Flow an, um die UI live zu aktualisieren. */
+    private fun attachToEngine() {
         lifecycleScope.launch {
-            botEngine.status.collect { status ->
+            var attempts = 0
+            while (BotEngine.instance == null && attempts < 20) {
+                delay(200)
+                attempts++
+            }
+            val engine = BotEngine.instance ?: return@launch
+            engine.status.collect { status ->
                 binding.statusText.text = status.lastMessage
                 binding.solvedCountText.text = getString(R.string.levels_solved_format, status.levelsSolved)
                 binding.errorCountText.text = getString(R.string.errors_format, status.errors)
