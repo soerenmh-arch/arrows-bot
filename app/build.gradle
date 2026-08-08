@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace 'com.arrowsbot'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.arrowsbot"
         minSdk 26
-        targetSdk 34
+        targetSdk 35
         versionCode 1
         versionName "0.1"
     }
@@ -42,8 +42,13 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.4'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.4'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+
+    // OpenCV for Android — seit Version 4.9.0 offiziell über Maven Central
+    // verfügbar, kein manueller SDK-Import/Modul mehr nötig.
     implementation 'org.opencv:opencv:4.13.0'
-    implementation 'com.google.mlkit:text-recognition:16.0.1'
+
+    implementation 'com.google.mlkit:text-recognition:16.0.1' // optional OCR für "Spielen"-Button-Erkennung
+
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
