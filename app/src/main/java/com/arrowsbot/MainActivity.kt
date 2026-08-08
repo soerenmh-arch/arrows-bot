@@ -4,6 +4,7 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -11,11 +12,6 @@ import com.arrowsbot.databinding.ActivityMainBinding
 import com.arrowsbot.service.ScreenCaptureService
 import kotlinx.coroutines.launch
 
-/**
- * Einfache Steuer-UI: Start/Stop, Statusanzeige, Zugriff auf die nötigen
- * Berechtigungen (Bildschirmaufnahme + Accessibility-Service, siehe
- * Lastenheft "Benutzeroberfläche").
- */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
@@ -38,28 +34,38 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        try {
+            binding = ActivityMainBinding.inflate(layoutInflater)
+            setContentView(binding.root)
 
-        botEngine = BotEngine(applicationContext)
+            botEngine = BotEngine(applicationContext)
 
-        binding.btnStart.setOnClickListener { onStartClicked() }
-        binding.btnStop.setOnClickListener { botEngine.stop() }
-        binding.btnAccessibilitySettings.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-
-        binding.speedSeekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                // 0..100 -> 800ms (langsam/sicher) .. 100ms (schnell)
-                val delay = 800 - (progress * 7L)
-                botEngine.setSpeed(delay)
+            binding.btnStart.setOnClickListener {
+                try {
+                    onStartClicked()
+                } catch (e: Throwable) {
+                    Toast.makeText(this, "FEHLER beim Start: ${e}", Toast.LENGTH_LONG).show()
+                }
             }
-            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-        })
+            binding.btnStop.setOnClickListener { botEngine.stop() }
+            binding.btnAccessibilitySettings.setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
 
-        observeStatus()
+            binding.speedSeekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    val delay = 800 - (progress * 7L)
+                    botEngine.setSpeed(delay)
+                }
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            })
+
+            observeStatus()
+            Toast.makeText(this, "MainActivity OK gestartet", Toast.LENGTH_LONG).show()
+        } catch (e: Throwable) {
+            Toast.makeText(this, "FEHLER onCreate: ${e}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun onStartClicked() {
