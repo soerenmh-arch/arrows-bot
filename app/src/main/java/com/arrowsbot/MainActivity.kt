@@ -23,15 +23,15 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
             try {
-                // Projection SOFORT hier holen, ohne Umweg — das ist der
-                // Punkt, an dem wir garantiert noch im Vordergrund sind.
                 val projectionManager =
                     getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val projection = projectionManager.getMediaProjection(result.resultCode, result.data!!)
                 ScreenCaptureService.pendingProjection = projection
 
-                val intent = Intent(this, ScreenCaptureService::class.java)
-                startForegroundService(intent)
+                val attachIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                    action = ScreenCaptureService.ACTION_ATTACH_PROJECTION
+                }
+                startForegroundService(attachIntent)
                 attachToEngine()
             } catch (e: Throwable) {
                 binding.statusText.text = "Fehler beim Holen der Projection: ${e.message}"
@@ -90,8 +90,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onStartClicked() {
-        val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        // NEU: Erst den Dienst starten (er ruft startForeground() sofort in
+        // onCreate() auf), DANACH erst die Nutzer-Freigabe fuer die
+        // Bildschirmaufnahme anfragen.
+        binding.statusText.text = "Starte Vordergrund-Dienst..."
+        startForegroundService(Intent(this, ScreenCaptureService::class.java))
+
+        lifecycleScope.launch {
+            var attempts = 0
+            while (!ScreenCaptureService.isForegroundActive && attempts < 25) {
+                delay(100)
+                attempts++
+            }
+
+            if (!ScreenCaptureService.isForegroundActive) {
+                binding.statusText.text = "Vordergrund-Dienst konnte nicht gestartet werden"
+                return@launch
+            }
+
+            binding.statusText.text = "Dienst laeuft, fordere Freigabe an..."
+            val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        }
     }
 
     private fun attachToEngine() {
@@ -112,4 +132,4 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-} 
+}
