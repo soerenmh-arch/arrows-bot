@@ -1,0 +1,39 @@
+name: Build Arrows Bot APK
+
+# Läuft automatisch bei jedem Push und kann zusätzlich manuell über den
+# "Run workflow"-Button im Actions-Tab gestartet werden — praktisch, wenn
+# man kein lokales Android Studio hat und nur über GitHub im Browser arbeitet.
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Android SDK einrichten
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle einrichten (installiert Gradle direkt, kein lokaler Wrapper nötig)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Debug-APK bauen
+        run: gradle assembleDebug --stacktrace
+
+      - name: APK als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: arrows-bot-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
