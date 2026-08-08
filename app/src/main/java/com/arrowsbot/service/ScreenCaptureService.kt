@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -24,8 +23,14 @@ class ScreenCaptureService : Service() {
     companion object {
         const val CHANNEL_ID = "arrows_bot_capture"
         const val NOTIF_ID = 1
-        const val EXTRA_RESULT_CODE = "resultCode"
-        const val EXTRA_RESULT_DATA = "resultData"
+
+        /** Die MediaProjection wird JETZT direkt in der Activity geholt
+         * (siehe MainActivity) und hier nur noch weiterverwendet — kein
+         * zweiter Umweg über Intent-Extras und einen erneuten Service-
+         * Start mehr, der auf manchen Geraeten zu Verzoegerungen fuehrt,
+         * die die kurzlebige Bildschirmaufnahme-Berechtigung verfallen
+         * lassen. */
+        @Volatile var pendingProjection: MediaProjection? = null
 
         fun reportError(context: Context, message: String) {
             context.getSharedPreferences("arrows_bot_debug", Context.MODE_PRIVATE)
@@ -59,8 +64,7 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // WICHTIG laut Android-Doku: startForeground() zuerst, ohne jede
-        // Verzögerung, als allererste Aktion — danach erst getMediaProjection().
+        // Allererste Aktion, ohne jede Verzoegerung.
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -76,17 +80,15 @@ class ScreenCaptureService : Service() {
         }
 
         try {
-            val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: return START_NOT_STICKY
-            val resultData: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA)
-            if (resultData == null) {
-                reportError(this, "resultData war null beim Service-Start")
+            mediaProjection = pendingProjection
+            pendingProjection = null
+
+            if (mediaProjection == null) {
+                reportError(this, "Keine vorbereitete MediaProjection vorhanden")
                 return START_NOT_STICKY
             }
 
-            val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
             mediaProjection?.registerCallback(projectionCallback, handler)
-
             startCapture()
 
             reportStatus(this, "Screen Capture Service laeuft, Engine wird gestartet")
