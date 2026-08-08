@@ -14,6 +14,10 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.util.DisplayMetrics
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 class ScreenCaptureService : Service() {
 
@@ -23,9 +27,6 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
 
-        /** Schreibt eine Fehlermeldung persistent weg, damit die UI sie in
-         * Ruhe anzeigen kann (ein Toast verschwindet zu schnell zum Lesen/
-         * Fotografieren). MainActivity liest diesen Wert beim Start/Resume. */
         fun reportError(context: Context, message: String) {
             context.getSharedPreferences("arrows_bot_debug", Context.MODE_PRIVATE)
                 .edit().putString("last_error", message).apply()
@@ -42,6 +43,7 @@ class ScreenCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private lateinit var handlerThread: HandlerThread
     private lateinit var handler: Handler
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -91,10 +93,6 @@ class ScreenCaptureService : Service() {
         }
         return START_STICKY
     }
-
-    private val serviceScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
-    )
 
     private fun startCapture() {
         try {
