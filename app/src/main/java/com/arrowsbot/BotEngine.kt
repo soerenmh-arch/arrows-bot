@@ -24,23 +24,20 @@ data class BotStatus(
 )
 
 /**
- * Zentrale Steuerungsschleife (State Machine), siehe Architekturübersicht
- * im README. Läuft in einem eigenen Coroutine-Scope, unabhängig vom UI.
- *
- * Ablauf pro Zyklus:
- *  1. Neuesten Screenshot vom ScreenFrameBus holen.
- *  2. Spielfeld erkennen (GameBoardDetector).
- *  3. Falls kein Spielfeld: LevelManager klassifiziert Screen
- *     (Werbung / Levelende / unklar) und reagiert entsprechend.
- *  4. Falls Spielfeld vorhanden: Pfeile erkennen (ArrowDetector),
- *     GameState bauen, Solver fragen, welche Pfeile JETZT sicher
- *     entfernbar sind, EINEN davon antippen (max. 1 Tap/Zyklus).
- *  5. Kurze Pause (Geschwindigkeits-Einstellung), dann von vorn.
+ * Zentrale Steuerungsschleife. WICHTIG: Wird jetzt vom ScreenCaptureService
+ * (nicht von der Activity!) erzeugt und gestartet, damit sie weiterläuft,
+ * auch wenn die App-Oberfläche im Hintergrund von Android beendet/neu
+ * erstellt wird. Über [instance] kann die UI (falls gerade sichtbar) sich
+ * an die laufende Instanz anhängen, um den Status anzuzeigen.
  */
 class BotEngine(
     context: Context,
-    private val gamePackageName: String = "com.lessmore.arrows" // ggf. anpassen an tatsächliche Paket-ID
+    private val gamePackageName: String = "com.lessmore.arrows"
 ) {
+    companion object {
+        @Volatile var instance: BotEngine? = null
+    }
+
     private val boardDetector = GameBoardDetector()
     private val arrowDetector = ArrowDetector()
     private val solver = GameSolver()
@@ -59,6 +56,7 @@ class BotEngine(
 
     fun start(scope: CoroutineScope, cycleDelayMs: Long = 400L) {
         if (job?.isActive == true) return
+        instance = this
         _status.value = _status.value.copy(running = true, lastMessage = "Gestartet")
         job = scope.launch(Dispatchers.Default) {
             while (isActive) {
@@ -97,8 +95,6 @@ class BotEngine(
         when (state) {
             LevelManager.ScreenState.AD_OR_INTERSTITIAL -> {
                 _status.value = _status.value.copy(lastMessage = "Werbung erkannt — warte…")
-                // Bewusst KEIN automatisches Wegklicken von Werbung ohne klares
-                // "Spielen"-Signal, um Fehlklicks/ungewollte Käufe zu vermeiden.
                 return
             }
 
@@ -129,7 +125,7 @@ class BotEngine(
                 return
             }
 
-            LevelManager.ScreenState.PLAYING -> Unit // weiter unten behandelt
+            LevelManager.ScreenState.PLAYING -> Unit
         }
 
         val board = boardRect ?: return
@@ -158,10 +154,9 @@ class BotEngine(
                     "Keine sicheren Züge trotz ${detection.arrows.size} erkannten Pfeilen — evtl. Fehlerkennung"
                 )
             }
-            return // Sicherheitsmechanismus: bei Unsicherheit stoppen/warten, nicht raten
+            return
         }
 
-        // Bevorzuge den Zug, der laut Solver-Heuristik am meisten weitere Züge freischaltet.
         val chosen = safeMoves.first()
         val tapped = tapController.tap(chosen.tapPoint)
         if (tapped) {
