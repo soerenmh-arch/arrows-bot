@@ -22,12 +22,31 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
-            val intent = Intent(this, ScreenCaptureService::class.java).apply {
-                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
-                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
+            // WICHTIG: Auf manchen Geräten wird die App nach dem System-
+            // Freigabedialog nicht automatisch zurück in den Vordergrund
+            // geholt. Ein Foreground-Service vom Typ mediaProjection darf
+            // aber nur gestartet werden, wenn die App gerade sichtbar ist.
+            // Deshalb erzwingen wir das hier explizit, bevor wir den
+            // Service starten.
+            val bringToFront = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            startForegroundService(intent)
-            attachToEngine()
+            startActivity(bringToFront)
+
+            val resultData = result.data
+            val resultCode = result.resultCode
+
+            binding.statusText.text = "Starte Aufnahme..."
+
+            lifecycleScope.launch {
+                delay(400) // kurze Pause, damit die App sicher wieder vorne ist
+                val intent = Intent(this@MainActivity, ScreenCaptureService::class.java).apply {
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, resultData)
+                }
+                startForegroundService(intent)
+                attachToEngine()
+            }
         } else {
             binding.statusText.text = getString(R.string.projection_denied)
         }
@@ -66,8 +85,6 @@ class MainActivity : AppCompatActivity() {
         showPendingErrorIfAny()
     }
 
-    /** Zeigt eine evtl. gespeicherte Fehlermeldung aus dem Hintergrund-Dienst
-     * als Dialog an (bleibt stehen, verschwindet nicht wie ein Toast). */
     private fun showPendingErrorIfAny() {
         val prefs = getSharedPreferences("arrows_bot_debug", Context.MODE_PRIVATE)
         val error = prefs.getString("last_error", null)
@@ -88,9 +105,6 @@ class MainActivity : AppCompatActivity() {
         projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
     }
 
-    /** Wartet, bis der Service eine BotEngine-Instanz erzeugt hat (kann ein
-     * paar hundert Millisekunden dauern) und hängt sich dann an deren
-     * Status-Flow an, um die UI live zu aktualisieren. */
     private fun attachToEngine() {
         lifecycleScope.launch {
             var attempts = 0
