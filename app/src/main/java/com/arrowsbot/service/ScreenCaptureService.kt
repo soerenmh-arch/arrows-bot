@@ -23,14 +23,12 @@ class ScreenCaptureService : Service() {
     companion object {
         const val CHANNEL_ID = "arrows_bot_capture"
         const val NOTIF_ID = 1
+        const val ACTION_ATTACH_PROJECTION = "com.arrowsbot.ATTACH_PROJECTION"
 
-        /** Die MediaProjection wird JETZT direkt in der Activity geholt
-         * (siehe MainActivity) und hier nur noch weiterverwendet — kein
-         * zweiter Umweg über Intent-Extras und einen erneuten Service-
-         * Start mehr, der auf manchen Geraeten zu Verzoegerungen fuehrt,
-         * die die kurzlebige Bildschirmaufnahme-Berechtigung verfallen
-         * lassen. */
         @Volatile var pendingProjection: MediaProjection? = null
+        /** Wird true, sobald startForeground() erfolgreich lief — damit die
+         * Activity weiss, wann sie sicher die Nutzer-Freigabe anfragen darf. */
+        @Volatile var isForegroundActive: Boolean = false
 
         fun reportError(context: Context, message: String) {
             context.getSharedPreferences("arrows_bot_debug", Context.MODE_PRIVATE)
@@ -61,10 +59,11 @@ class ScreenCaptureService : Service() {
         handlerThread = HandlerThread("ScreenCaptureThread").apply { start() }
         handler = Handler(handlerThread.looper)
         createNotificationChannel()
-    }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Allererste Aktion, ohne jede Verzoegerung.
+        // NEU: startForeground() passiert JETZT sofort in onCreate(), noch
+        // BEVOR ueberhaupt eine Nutzer-Freigabe angefragt wurde. Der Dienst
+        // laeuft dann bereits als Vordergrunddienst vom Typ mediaProjection,
+        // waehrend die Activity erst danach den Freigabedialog zeigt.
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -74,31 +73,37 @@ class ScreenCaptureService : Service() {
             } else {
                 startForeground(NOTIF_ID, buildNotification())
             }
+            isForegroundActive = true
+            reportStatus(this, "Foreground-Dienst laeuft, warte auf Freigabe")
         } catch (e: Throwable) {
-            reportError(this, "startForeground: ${e.javaClass.simpleName}: ${e.message}")
-            return START_NOT_STICKY
+            isForegroundActive = false
+            reportError(this, "startForeground (in onCreate): ${e.javaClass.simpleName}: ${e.message}")
         }
+    }
 
-        try {
-            mediaProjection = pendingProjection
-            pendingProjection = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_ATTACH_PROJECTION) {
+            try {
+                mediaProjection = pendingProjection
+                pendingProjection = null
 
-            if (mediaProjection == null) {
-                reportError(this, "Keine vorbereitete MediaProjection vorhanden")
-                return START_NOT_STICKY
+                if (mediaProjection == null) {
+                    reportError(this, "Keine vorbereitete MediaProjection vorhanden")
+                    return START_STICKY
+                }
+
+                mediaProjection?.registerCallback(projectionCallback, handler)
+                startCapture()
+
+                reportStatus(this, "Screen Capture Service laeuft, Engine wird gestartet")
+
+                val engine = com.arrowsbot.BotEngine(applicationContext)
+                com.arrowsbot.BotEngine.instance = engine
+                engine.start(serviceScope)
+
+            } catch (e: Throwable) {
+                reportError(this, "ATTACH_PROJECTION: ${e.javaClass.simpleName}: ${e.message}")
             }
-
-            mediaProjection?.registerCallback(projectionCallback, handler)
-            startCapture()
-
-            reportStatus(this, "Screen Capture Service laeuft, Engine wird gestartet")
-
-            val engine = com.arrowsbot.BotEngine(applicationContext)
-            com.arrowsbot.BotEngine.instance = engine
-            engine.start(serviceScope)
-
-        } catch (e: Throwable) {
-            reportError(this, "ScreenCaptureService onStartCommand: ${e.javaClass.simpleName}: ${e.message}")
         }
         return START_STICKY
     }
@@ -169,6 +174,7 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isForegroundActive = false
         com.arrowsbot.BotEngine.instance?.stop()
         serviceScope.cancel()
         virtualDisplay?.release()
