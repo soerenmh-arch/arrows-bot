@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Arrows Bot</string>
+    <string name="status_ready">Bereit</string>
+    <string name="start_bot">Bot starten</string>
+    <string name="stop_bot">Bot stoppen</string>
+    <string name="open_accessibility_settings">Accessibility-Dienst aktivieren</string>
+    <string name="speed_label">Geschwindigkeit (sicher ↔ schnell)</string>
+    <string name="levels_solved_format">Gelöste Level: %1$d</string>
+    <string name="errors_format">Erkannte Fehler: %1$d</string>
+    <string name="arrows_remaining_format">Verbleibende Pfeile: %1$d</string>
+    <string name="projection_denied">Bildschirmaufnahme wurde nicht erlaubt</string>
+    <string name="accessibility_service_description">Erlaubt Arrows Bot, Tipp-Gesten für dich auszuführen und Fensterwechsel (z. B. Werbung) zu erkennen.</string>
+</resources>
