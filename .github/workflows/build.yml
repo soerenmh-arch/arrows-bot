@@ -1,8 +1,5 @@
 name: Build Arrows Bot APK
 
-# Läuft automatisch bei jedem Push und kann zusätzlich manuell über den
-# "Run workflow"-Button im Actions-Tab gestartet werden — praktisch, wenn
-# man kein lokales Android Studio hat und nur über GitHub im Browser arbeitet.
 on:
   push:
     branches: [ main ]
@@ -16,7 +13,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: JDK 17 einrichten
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
