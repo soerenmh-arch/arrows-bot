@@ -60,6 +60,20 @@ class ScreenCaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
+            val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: return START_NOT_STICKY
+            val resultData: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA)
+            if (resultData == null) {
+                reportError(this, "resultData war null beim Service-Start")
+                return START_NOT_STICKY
+            }
+
+            // WICHTIG (Android 14 Reihenfolge): Erst die MediaProjection holen
+            // (registriert intern die Nutzer-Zustimmung/den App-Op), DANACH
+            // erst startForeground() mit Typ mediaProjection aufrufen — nicht
+            // umgekehrt, sonst SecurityException.
+            val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     NOTIF_ID, buildNotification(),
@@ -69,15 +83,6 @@ class ScreenCaptureService : Service() {
                 startForeground(NOTIF_ID, buildNotification())
             }
 
-            val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: return START_NOT_STICKY
-            val resultData: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA)
-            if (resultData == null) {
-                reportError(this, "resultData war null beim Service-Start")
-                return START_NOT_STICKY
-            }
-
-            val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
             mediaProjection?.registerCallback(projectionCallback, handler)
 
             startCapture()
