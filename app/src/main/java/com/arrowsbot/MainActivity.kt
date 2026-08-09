@@ -23,24 +23,53 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
+            handleProjectionGranted(result.resultCode, result.data!!)
+        } else {
+            binding.statusText.text = getString(R.string.projection_denied)
+        }
+    }
+
+    private fun handleProjectionGranted(resultCode: Int, data: Intent) {
+        lifecycleScope.launch {
             try {
+                // Schritt 1: Zuerst den Dienst starten (noch ohne Projection),
+                // damit er sicher als Foreground-Service vom Typ
+                // mediaProjection registriert ist.
+                binding.statusText.text = "Starte Dienst..."
+                val startIntent = Intent(this@MainActivity, ScreenCaptureService::class.java)
+                ContextCompat.startForegroundService(this@MainActivity, startIntent)
+
+                // Warten bis der Dienst bestaetigt, dass er als Foreground laeuft.
+                var attempts = 0
+                while (!ScreenCaptureService.isForegroundActive && attempts < 30) {
+                    delay(100)
+                    attempts++
+                }
+
+                if (!ScreenCaptureService.isForegroundActive) {
+                    binding.statusText.text = "Dienst wurde nicht rechtzeitig aktiv"
+                    return@launch
+                }
+
+                // Schritt 2: Jetzt, wo der Dienst nachweislich laeuft, die
+                // Projection holen.
+                binding.statusText.text = "Dienst laeuft, hole Projection..."
                 val mediaProjectionManager =
                     getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                val projection = mediaProjectionManager.getMediaProjection(resultCode, data)
+                ScreenCaptureService.pendingProjection = projection
 
-                // Erst wenn der Nutzer zugestimmt hat, die Projection holen:
-                ScreenCaptureService.pendingProjection =
-                    mediaProjectionManager.getMediaProjection(result.resultCode, result.data!!)
-
-                val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                // Schritt 3: Dem (bereits laufenden) Dienst mitteilen, dass
+                // die Projection jetzt bereitsteht.
+                val attachIntent = Intent(this@MainActivity, ScreenCaptureService::class.java).apply {
                     action = ScreenCaptureService.ACTION_ATTACH_PROJECTION
                 }
-                ContextCompat.startForegroundService(this, serviceIntent)
+                ContextCompat.startForegroundService(this@MainActivity, attachIntent)
                 attachToEngine()
+
             } catch (e: Throwable) {
                 binding.statusText.text = "Fehler beim Holen der Projection: ${e.message}"
             }
-        } else {
-            binding.statusText.text = getString(R.string.projection_denied)
         }
     }
 
@@ -93,7 +122,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onStartClicked() {
-        // Zuerst NUR die Nutzer-Freigabe anfordern, noch keinen Dienst starten.
         binding.statusText.text = "Fordere Freigabe an..."
         val mediaProjectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(mediaProjectionManager.createScreenCaptureIntent())
