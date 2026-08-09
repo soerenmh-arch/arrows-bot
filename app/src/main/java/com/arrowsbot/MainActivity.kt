@@ -90,9 +90,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onStartClicked() {
-        // NEU: Erst den Dienst starten (er ruft startForeground() sofort in
-        // onCreate() auf), DANACH erst die Nutzer-Freigabe fuer die
-        // Bildschirmaufnahme anfragen.
         binding.statusText.text = "Starte Vordergrund-Dienst..."
         startForegroundService(Intent(this, ScreenCaptureService::class.java))
 
@@ -105,6 +102,7 @@ class MainActivity : AppCompatActivity() {
 
             if (!ScreenCaptureService.isForegroundActive) {
                 binding.statusText.text = "Vordergrund-Dienst konnte nicht gestartet werden"
+                showPendingErrorIfAny()
                 return@launch
             }
 
