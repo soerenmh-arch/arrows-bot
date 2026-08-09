@@ -60,17 +60,10 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // MUSS immer als allererstes passieren bei jedem Aufruf, unabhaengig
-        // davon ob der Dienst schon foreground ist.
+        // Schritt 1: Service als Foreground starten OHNE MediaProjection-Type
+        // Das ist immer erlaubt und benötigt keine spezielle Permission
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIF_ID, buildNotification(),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-            } else {
-                startForeground(NOTIF_ID, buildNotification())
-            }
+            startForeground(NOTIF_ID, buildNotification())
             isForegroundActive = true
         } catch (e: Throwable) {
             isForegroundActive = false
@@ -86,6 +79,20 @@ class ScreenCaptureService : Service() {
                 if (mediaProjection == null) {
                     reportError(this, "Keine vorbereitete MediaProjection vorhanden")
                     return START_STICKY
+                }
+
+                // Schritt 2: Jetzt wo wir die MediaProjection haben, upgraden wir den Foreground-Service
+                // zu MediaProjection-Type. Das ist jetzt erlaubt.
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        startForeground(
+                            NOTIF_ID, buildNotification(),
+                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                        )
+                    }
+                } catch (e: Throwable) {
+                    reportError(this, "startForeground mit MediaProjection-Type: ${e.javaClass.simpleName}: ${e.message}")
+                    // Nicht kritisch - Service läuft trotzdem weiter
                 }
 
                 mediaProjection?.registerCallback(projectionCallback, handler)
