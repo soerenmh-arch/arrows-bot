@@ -3,7 +3,9 @@ package com.arrowsbot
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +28,17 @@ class MainActivity : AppCompatActivity() {
             handleProjectionGranted(result.resultCode, result.data!!)
         } else {
             binding.statusText.text = getString(R.string.projection_denied)
+        }
+    }
+
+    private val fgsPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            // Permission erteilt, nun den Screencast-Dialog anfordern
+            requestScreenCapture()
+        } else {
+            binding.statusText.text = "FOREGROUND_SERVICE_MEDIA_PROJECTION Permission erforderlich"
         }
     }
 
@@ -123,6 +136,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun onStartClicked() {
         binding.statusText.text = "Fordere Freigabe an..."
+        
+        // Android 14+ benötigt FOREGROUND_SERVICE_MEDIA_PROJECTION Permission
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (ContextCompat.checkSelfPermission(
+                this, 
+                android.Manifest.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION
+            ) != PackageManager.PERMISSION_GRANTED) {
+                fgsPermissionLauncher.launch(android.Manifest.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION)
+                return
+            }
+        }
+        
+        requestScreenCapture()
+    }
+
+    private fun requestScreenCapture() {
         val mediaProjectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(mediaProjectionManager.createScreenCaptureIntent())
     }
