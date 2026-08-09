@@ -26,8 +26,6 @@ class ScreenCaptureService : Service() {
         const val ACTION_ATTACH_PROJECTION = "com.arrowsbot.ATTACH_PROJECTION"
 
         @Volatile var pendingProjection: MediaProjection? = null
-        /** Wird true, sobald startForeground() erfolgreich lief — damit die
-         * Activity weiss, wann sie sicher die Nutzer-Freigabe anfragen darf. */
         @Volatile var isForegroundActive: Boolean = false
 
         fun reportError(context: Context, message: String) {
@@ -59,11 +57,11 @@ class ScreenCaptureService : Service() {
         handlerThread = HandlerThread("ScreenCaptureThread").apply { start() }
         handler = Handler(handlerThread.looper)
         createNotificationChannel()
+    }
 
-        // NEU: startForeground() passiert JETZT sofort in onCreate(), noch
-        // BEVOR ueberhaupt eine Nutzer-Freigabe angefragt wurde. Der Dienst
-        // laeuft dann bereits als Vordergrunddienst vom Typ mediaProjection,
-        // waehrend die Activity erst danach den Freigabedialog zeigt.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // MUSS immer als allererstes passieren bei jedem Aufruf, unabhaengig
+        // davon ob der Dienst schon foreground ist.
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -74,14 +72,12 @@ class ScreenCaptureService : Service() {
                 startForeground(NOTIF_ID, buildNotification())
             }
             isForegroundActive = true
-            reportStatus(this, "Foreground-Dienst laeuft, warte auf Freigabe")
         } catch (e: Throwable) {
             isForegroundActive = false
-            reportError(this, "startForeground (in onCreate): ${e.javaClass.simpleName}: ${e.message}")
+            reportError(this, "startForeground (onStartCommand): ${e.javaClass.simpleName}: ${e.message}")
+            return START_NOT_STICKY
         }
-    }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_ATTACH_PROJECTION) {
             try {
                 mediaProjection = pendingProjection
